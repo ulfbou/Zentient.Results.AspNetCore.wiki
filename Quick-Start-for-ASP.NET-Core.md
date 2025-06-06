@@ -12,6 +12,7 @@ Open your terminal or command prompt, navigate to your project directory, and ru
 
 ```bash
 dotnet add package Zentient.Results.AspNetCore --version 0.1.0
+```
 
 Using NuGet Package Manager Console
 In Visual Studio, go to Tools > NuGet Package Manager > Package Manager Console and execute:
