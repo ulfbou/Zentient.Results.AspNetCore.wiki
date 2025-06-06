@@ -1,132 +1,113 @@
+
 # Error Handling with ErrorInfo and ErrorCategory
 
-Effective error handling is paramount for robust APIs. Zentient.Results.AspNetCore, in conjunction with the core `Zentient.Results` library, provides a structured and expressive way to define, categorize, and communicate errors using **`ErrorInfo`** and **`ErrorCategory`**. This approach ensures consistency and provides rich, machine-readable details to API consumers.
+The previous section, Understanding IResult and IResult<T> in ASP.NET Core, introduced the IResult.IsFailure property and its associated Errors collection. This section dives deeper into how Zentient.Results.AspNetCore uses structured error objects to provide rich, machine-readable details to API consumers and ensure consistent HTTP responses.
+When an operation fails (i.e., IResult.IsFailure is true), the Errors collection within the IResult contains one or more ErrorInfo objects. These objects are designed to provide comprehensive details about what went wrong, ensuring that your API's error messages are not just human-readable but also programmatically usable.
 
----
+## ErrorInfo: Your Detailed Error Report
 
-## `ErrorInfo`: Detailed Error Representation
+An ErrorInfo object acts as a precise report for a specific problem encountered during an operation. Rather than a vague message, it captures multiple facets of the error, making it incredibly useful for both API consumers and your own debugging efforts.
 
-The **`ErrorInfo`** struct is the fundamental building block for representing individual errors. It encapsulates all the necessary details about a specific problem that occurred during an operation.
+Each ErrorInfo object typically includes:
+ * A category that broadly classifies the type of error (e.g., validation issue, resource not found). This category is crucial because it directly influences the HTTP status code returned to the client.
+ * A machine-readable code (e.g., "USER_NOT_FOUND", "EMAIL_FORMAT_INVALID") that uniquely identifies the error. This code is stable and allows clients to implement specific handling logic regardless of the human-readable message.
+ * A human-readable message that describes the error (e.g., "The provided email address is not in a valid format.").
+ * Optional additional data related to the error, such as the name of a specific field that failed validation.
+ * The ability to contain inner errors, allowing for a hierarchy of problems, perfect for aggregating multiple validation failures.
 
-```csharp
-[DataContract]
-public readonly struct ErrorInfo
-{
-    [DataMember(Order = 1)]
-    [JsonPropertyName("category")]
-    [JsonInclude]
-    public ErrorCategory Category { get; }
+### Creating ErrorInfo Instances:
 
-    [DataMember(Order = 2)]
-    [JsonPropertyName("code")]
-    [JsonInclude]
-    public string Code { get; }
+You create ErrorInfo instances to describe specific failures within your business logic. Here are some common examples:
 
-    [DataMember(Order = 3)]
-    [JsonPropertyName("message")]
-    [JsonInclude]
-    public string Message { get; }
-
-    [DataMember(Order = 4)]
-    [JsonPropertyName("data")]
-    [JsonInclude]
-    public object? Data { get; } // Optional additional data (e.g., field name for validation)
-
-    [DataMember(Order = 5)]
-    [JsonPropertyName("innerErrors")]
-    [JsonInclude]
-    public IReadOnlyList<ErrorInfo> InnerErrors { get; } // For aggregate errors (e.g., multiple validation failures)
-
-    // Constructor, Aggregate method, ToString()
-}
-
-Key Properties of ErrorInfo:
- * Category (ErrorCategory): Crucial for HTTP mapping. This property defines the broad type of error (e.g., Validation, NotFound, Authentication). Zentient.Results.AspNetCore uses this to determine the appropriate HTTP status code.
- * Code (string): A specific, machine-readable code for the error (e.g., "USER_NOT_FOUND", "EMAIL_FORMAT_INVALID", "PRODUCT_OUT_OF_STOCK"). This is invaluable for clients to implement specific error handling logic.
- * Message (string): A human-readable description of the error, suitable for logging or direct display to end-users (though usually refined for display).
- * Data (object?): Optional, additional data relevant to the error. For instance, in a validation error, this might be the name of the field that failed validation.
- * InnerErrors (IReadOnlyList<ErrorInfo>): Allows for hierarchical error reporting. This is particularly useful for aggregating multiple validation errors into a single top-level ErrorInfo object. The static ErrorInfo.Aggregate method facilitates this.
-Creating ErrorInfo Instances:
-// General error
+```
+// Example 1: A general, unexpected error
 ErrorInfo generalError = new(
-    ErrorCategory.General,
-    "SERVER_ERROR",
-    "An unexpected error occurred during processing.");
+    ErrorCategory.General, // This category will map to a 500 Internal Server Error
+    "UNEXPECTED_EXCEPTION",
+    "An unhandled error occurred during server processing. Please contact support.");
 
-// Validation error for a specific field
+// Example 2: A validation error for a specific input field
 ErrorInfo invalidEmailError = new(
-    ErrorCategory.Validation,
-    "EMAIL_INVALID",
+    ErrorCategory.Validation, // This category will map to a 400 Bad Request
+    "EMAIL_FORMAT_INVALID",
     "The provided email address is not in a valid format.",
-    data: "emailAddress"); // 'data' can provide context about the invalid field
+    data: "emailAddress"); // 'data' helps pinpoint the problematic input for the client
 
-// Resource not found error
+// Example 3: A resource not found error
 ErrorInfo userNotFound = new(
-    ErrorCategory.NotFound,
-    "USER_404",
-    "The requested user could not be found.");
+    ErrorCategory.NotFound, // This category will map to a 404 Not Found
+    "USER_ACCOUNT_NOT_FOUND",
+    "The requested user account could not be found.");
 
-// Aggregate validation error
-var innerErrors = new List<ErrorInfo>
+// Example 4: Aggregating multiple validation errors into one report
+var userCreationErrors = new List<ErrorInfo>
 {
-    new(ErrorCategory.Validation, "NAME_EMPTY", "Name cannot be empty.", data: "Name"),
-    new(ErrorCategory.Validation, "AGE_RANGE", "Age must be between 18 and 65.", data: "Age")
+    new(ErrorCategory.Validation, "USERNAME_REQUIRED", "Username is required.", data: "username"),
+    new(ErrorCategory.Validation, "PASSWORD_TOO_WEAK", "Password must be at least 8 characters and include a number.", data: "password"),
+    new(ErrorCategory.Conflict, "EMAIL_ALREADY_EXISTS", "This email is already registered.")
 };
-ErrorInfo aggregateError = ErrorInfo.Aggregate(
-    "VALIDATION_FAILED",
-    "One or more validation errors occurred.",
-    innerErrors);
 
-ErrorCategory: Broad Error Classification
-The ErrorCategory enum provides a strong-typed way to classify errors into common, predefined types. This categorization is instrumental for Zentient.Results.AspNetCore's automatic HTTP status code mapping.
-public enum ErrorCategory
-{
-    [EnumMember(Value = "none")] None = 0,
-    [EnumMember(Value = "general")] General,
-    [EnumMember(Value = "validation")] Validation,
-    [EnumMember(Value = "authentication")] Authentication,
-    [EnumMember(Value = "authorization")] Authorization,
-    [EnumMember(Value = "not_found")] NotFound,
-    [EnumMember(Value = "conflict")] Conflict,
-    [EnumMember(Value = "exception")] Exception,
-    [EnumMember(Value = "network")] Network,
-    [EnumMember(Value = "database")] Database,
-    [EnumMember(Value = "timeout")] Timeout,
-    [EnumMember(Value = "security")] Security,
-    [EnumMember(Value = "request")] Request,
-    [EnumMember(Value = "unauthorized")] Unauthorized, // Unauthenticated
-    [EnumMember(Value = "forbidden")] Forbidden,       // Unauthorized (permissions)
-    [EnumMember(Value = "concurrency")] Concurrency,
-    [EnumMember(Value = "too_many_requests")] TooManyRequests,
-    [EnumMember(Value = "external_service")] ExternalService,
-    [EnumMember(Value = "business_logic")] BusinessLogic,
-    ServiceUnavailable,
-    InternalServerError // Added to mirror HTTP status codes directly if needed
-}
+// Use ErrorInfo.Aggregate to combine multiple individual errors
+ErrorInfo aggregateValidation = ErrorInfo.Aggregate(
+    "USER_REGISTRATION_FAILED",
+    "One or more issues prevented user registration.",
+    userCreationErrors);
 
-Role of ErrorCategory in ASP.NET Core Integration:
-Zentient.Results.AspNetCore uses the ErrorCategory of the first error in the IResult.Errors list to determine the default HTTP status code of the Problem Details response. This ensures that a Result.Failure with ErrorCategory.NotFound results in a 404 Not Found HTTP status, and a Validation error results in a 400 Bad Request.
-You can customize these mappings, as detailed in the Customizing Status Mappings section.
-Example Usage in Result.Failure
-// Example in a service layer
-public IResult<User> GetUserById(Guid id)
+// When an IResult contains 'aggregateValidation' and is returned from your API,
+// it will result in a 400 Bad Request HTTP response (due to the primary Validation category),
+// and the Problem Details 'extensions' will include these detailed inner errors.
+```
+
+### ErrorCategory: Driving HTTP Status Codes
+
+The ErrorCategory is a powerful enumeration that broadly classifies the nature of an error. This category is paramount because Zentient.Results.AspNetCore uses the ErrorCategory of the first ErrorInfo in your IResult.Errors collection to automatically determine the default HTTP status code of the Problem Details response. This ensures that your API's responses are consistent and semantically correct.
+
+Here's how some common ErrorCategory values typically map to HTTP status codes:
+
+| ErrorCategory | Default HTTP Status Code | When to Use It |
+|---|---|---|
+| Validation | 400 Bad Request | For client-side input errors (e.g., missing fields, incorrect format). |
+| NotFound | 404 Not Found | When a requested resource (e.g., user, product) does not exist. |
+| Authentication | 401 Unauthorized | For unauthenticated access (e.g., missing or invalid API key/token). |
+| Authorization | 403 Forbidden | When a user is authenticated but lacks necessary permissions for the action. |
+| Conflict | 409 Conflict | For resource creation conflicts (e.g., duplicate unique ID) or concurrency issues. |
+| BusinessLogic | 422 Unprocessable Entity | When input is syntactically valid but violates a core business rule (e.g., "Cannot process order with insufficient stock"). |
+| General | 500 Internal Server Error | For broad, uncategorized server-side errors, often indicating an unexpected system issue. |
+
+This direct mapping simplifies your API development: you classify your error in business logic, and Zentient.Results.AspNetCore handles the correct HTTP response automatically.
+Example Usage of ErrorCategory in Services:
+When you're building your service layer or business logic, you simply create an IResult with the appropriate ErrorCategory. The ASP.NET Core integration handles the rest.
+
+```
+// Example in a service layer method that retrieves a user
+public IResult<UserDto> GetUserById(Guid id)
 {
     if (id == Guid.Empty)
     {
-        return Result.Validation<User>(
+        // Validation error: Input is structurally invalid
+        return Result.Validation<UserDto>(
             new ErrorInfo(ErrorCategory.Validation, "USER_ID_EMPTY", "User ID cannot be empty."));
     }
 
-    if (!_userRepository.Exists(id))
+    var user = _userRepository.GetById(id);
+    if (user == null)
     {
-        return Result.Failure<User>( // Using Failure because NotFound is a specific failure type
+        // Not Found error: Resource does not exist
+        return Result.Failure<UserDto>(
             new ErrorInfo(ErrorCategory.NotFound, "USER_NOT_FOUND", $"User with ID '{id}' was not found."));
     }
 
-    // ... retrieve user
-    return Result.Success(_userRepository.GetById(id)!);
+    // Example of a business logic error for a valid user
+    if (!user.IsActive)
+    {
+        // Business logic error: User exists but is not in an active state
+        return Result.Failure<UserDto>(
+            new ErrorInfo(ErrorCategory.BusinessLogic, "USER_INACTIVE", $"User '{user.Username}' is inactive."));
+    }
+
+    return Result.Success(UserDto.FromUser(user));
 }
 ```
 
-By consistently using ErrorInfo with appropriate ErrorCategory values, your API's error responses will be highly descriptive, structured, and easy for consumers to process programmatically. This leads to more reliable and developer-friendly web services.
-
+By consistently categorizing your errors with ErrorCategory and providing detailed ErrorInfo objects, your API's error responses will be highly descriptive, structured, and easy for consumers to process programmatically. This approach leads to more reliable and developer-friendly web services, moving away from fragmented exception handling.
+For a comprehensive list of default mappings and how to adjust them, check out Result Statuses and HTTP Mapping and Customizing Status Mappings.
